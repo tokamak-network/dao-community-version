@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { X, ExternalLink, CheckCircle, AlertCircle, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { IS_STATIC_EXPORT } from "@/lib/static-deployment";
 
 export type AgendaSubmissionStatus = "preparing" | "approving" | "pending" | "confirmed" | "error" | "cancelled";
 
@@ -308,14 +309,16 @@ export function AgendaSubmissionModal({
                         <div className="flex items-center gap-3 mb-2">
                           <span className="text-lg">🚀</span>
                           <span className="text-base font-semibold text-gray-900 group-hover:text-green-700">
-                            Submit to Repository & Save Locally
+                            {IS_STATIC_EXPORT ? "Save Locally & Open Pull Request on GitHub" : "Submit to Repository & Save Locally"}
                           </span>
                           <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800 border border-green-200">
                             ⭐ Recommended
                           </span>
                         </div>
                         <p className="text-sm text-gray-600 leading-relaxed">
-                          Registers your agenda in the public metadata repository for community access.
+                          {IS_STATIC_EXPORT
+                            ? "Prepares a GitHub link so you can open a pull request to the public metadata repository from your own GitHub account."
+                            : "Registers your agenda in the public metadata repository for community access."}
                           <strong className="text-green-700">
                             {" "}Also saves a backup copy to your computer automatically.
                           </strong>
@@ -370,7 +373,7 @@ export function AgendaSubmissionModal({
                 {prStatus === PrSubmissionStatus.SUBMITTING && (
                   <div className="flex items-center space-x-2 text-md text-gray-600">
                     <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-purple-600"></div>
-                    <span>Submitting PR to repository...</span>
+                    <span>{IS_STATIC_EXPORT ? "Waiting for your signature..." : "Submitting PR to repository..."}</span>
                   </div>
                 )}
 
@@ -382,9 +385,23 @@ export function AgendaSubmissionModal({
 
                 {prStatus === PrSubmissionStatus.SUCCESS && (
                   <div className="space-y-2">
+                    {IS_STATIC_EXPORT ? (
+                      <div className="text-sm text-gray-700 space-y-1">
+                        <p className="text-green-600">
+                          Metadata signed and saved to your computer. One more step: open the pull request on GitHub.
+                        </p>
+                        <ol className="list-decimal ml-5 text-xs text-gray-600 space-y-0.5">
+                          <li>Click the link below and sign in to GitHub. GitHub will ask you to fork the repository if needed.</li>
+                          <li>If the file content is empty, paste the contents of the downloaded JSON file.</li>
+                          <li>Choose &quot;Propose new file&quot; / create a new branch, then open the pull request.</li>
+                          <li>Use the title format: [Agenda] &lt;network&gt; - &lt;agenda id&gt; - &lt;agenda title&gt;</li>
+                        </ol>
+                      </div>
+                    ) : (
                     <div className="text-sm text-green-600">
                       🎉 Repository submission successful! Your agenda metadata has been submitted to the public repository and saved locally.
                     </div>
+                    )}
                     {prUrl && (
                       <div className="text-sm">
                         <a
@@ -394,7 +411,7 @@ export function AgendaSubmissionModal({
                           className="text-purple-600 hover:text-purple-700 flex items-center"
                         >
                           <ExternalLink className="w-4 h-4 mr-1" />
-                          View Pull Request
+                          {IS_STATIC_EXPORT ? "Open GitHub to create the Pull Request" : "View Pull Request"}
                         </a>
                       </div>
                     )}
@@ -443,7 +460,7 @@ export function AgendaSubmissionModal({
                 ) : shouldSubmitPR ? (
                   <>
                     <span className="mr-2">🚀</span>
-                    Submit to Repository & Save Locally
+                    {IS_STATIC_EXPORT ? "Save Locally & Prepare GitHub Link" : "Submit to Repository & Save Locally"}
                   </>
                 ) : (
                   <>
@@ -460,7 +477,7 @@ export function AgendaSubmissionModal({
                 className="bg-gray-400 text-white font-medium px-6 py-2.5 cursor-not-allowed"
               >
                 <CheckCircle className="w-4 h-4 mr-2" />
-                Already Submitted
+                {IS_STATIC_EXPORT ? "GitHub Link Ready" : "Already Submitted"}
               </Button>
             )}
 
