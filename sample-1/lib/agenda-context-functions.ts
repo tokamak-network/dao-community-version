@@ -11,11 +11,11 @@ import { queueRPCRequest, getSharedPublicClient } from "@/lib/shared-rpc-client"
 import { MESSAGES } from "@/constants/dao";
 import {
   getAllAgendaMetadata,
+  getAllAgendaMetadataWithStatus,
   getNetworkName,
-  getMetadataUrl,
   AgendaMetadata,
-  fetchWithExistenceCheck
 } from "@/lib/utils";
+import { fetchAgendaMetadata } from "@/lib/agenda-metadata";
 import { executeViemMulticall, ContractCall } from "@/lib/multicall3-utils";
 // useCallback 제거 - 팩토리 함수에서는 일반 function 사용
 
@@ -259,11 +259,12 @@ export function createAgendaContextFunctions(
 
     if (agendaIds.length > 0) {
       try {
-        const metadataMap = await getAllAgendaMetadata(agendaIds);
+        const { metadata: metadataMap, statuses } = await getAllAgendaMetadataWithStatus(agendaIds);
 
         // 메타데이터를 아젠다 데이터와 결합
         validResults.forEach((agenda) => {
           const metadata = metadataMap[agenda.id];
+          agenda.metadataStatus = statuses[agenda.id] ?? "missing";
           if (metadata) {
             agenda.title = metadata.title || agenda.title;
             agenda.description = metadata.description || agenda.description;
@@ -280,8 +281,11 @@ export function createAgendaContextFunctions(
         });
       } catch (error) {
         console.warn('Failed to load metadata for page:', error);
+        validResults.forEach((agenda) => { if (!agenda.metadataStatus) agenda.metadataStatus = "error"; });
       }
     }
+    // Agendas skipped above are known to have no metadata file
+    validResults.forEach((agenda) => { if (!agenda.metadataStatus) agenda.metadataStatus = "missing"; });
 
     return validResults;
   };
@@ -465,18 +469,12 @@ export function createAgendaContextFunctions(
 
       // console.log(`🔍 [updateAgendaData] Metadata check for agenda ${agendaId}: ${shouldFetchMetadata} (using ${overrideMetadataCache ? 'override cache' : 'context cache'})`);
 
+      let metadataStatus: AgendaWithMetadata["metadataStatus"] = "missing";
       if (shouldFetchMetadata) {
         // console.log(`✅ [updateAgendaData] Metadata available for agenda ${agendaId}, fetching...`);
-        try {
-          const networkName = getNetworkName(chain.id);
-          const metadataUrl = getMetadataUrl(agendaId, networkName);
-          const response = await fetchWithExistenceCheck(metadataUrl, { cache: "no-store" });
-          if (response) {
-            metadata = await response.json();
-          }
-        } catch (error) {
-          console.warn(`Failed to load metadata for agenda ${agendaId}:`, error);
-        }
+        const result = await fetchAgendaMetadata<AgendaMetadata>(agendaId, getNetworkName(chain.id));
+        metadataStatus = result.status;
+        if (result.status === "found") metadata = result.metadata;
       } else {
         // console.log(`⚠️ [updateAgendaData] No metadata available for agenda ${agendaId}, skipping fetch`);
       }
@@ -498,6 +496,7 @@ export function createAgendaContextFunctions(
         network: metadata?.network || existingAgenda?.network,
         transaction: metadata?.transaction || existingAgenda?.transaction,
         actions: metadata?.actions || existingAgenda?.actions,
+        metadataStatus: metadata ? "found" : (existingAgenda?.metadataStatus === "found" ? "found" : metadataStatus),
       };
 
       // 메타데이터가 있고 transaction이 있으면 calldata 가져오기
@@ -635,23 +634,12 @@ export function createAgendaContextFunctions(
 
       // console.log(`🔍 [refreshAgendaWithoutCache] Metadata check for agenda ${agendaId}: ${shouldFetchMetadata} (using ${overrideMetadataCache ? 'override cache' : 'context cache'})`);
 
+      let metadataStatus: AgendaWithMetadata["metadataStatus"] = "missing";
       if (shouldFetchMetadata) {
         // console.log(`✅ [refreshAgendaWithoutCache] Metadata available for agenda ${agendaId}, fetching...`);
-        try {
-          const networkName = getNetworkName(chain.id);
-          const metadataUrl = getMetadataUrl(agendaId, networkName);
-
-          // HEAD 요청으로 존재 확인 후 데이터 가져오기
-          const response = await fetchWithExistenceCheck(metadataUrl, {
-            cache: "no-store",
-          });
-
-          if (response) {
-            metadata = await response.json();
-          }
-        } catch (error) {
-          console.warn(`Failed to load metadata for agenda ${agendaId}:`, error);
-        }
+        const result = await fetchAgendaMetadata<AgendaMetadata>(agendaId, getNetworkName(chain.id));
+        metadataStatus = result.status;
+        if (result.status === "found") metadata = result.metadata;
       } else {
         // console.log(`⚠️ [refreshAgendaWithoutCache] No metadata available for agenda ${agendaId}, skipping fetch`);
       }
@@ -664,7 +652,10 @@ export function createAgendaContextFunctions(
           address: metadata ? getCreatorAddress(metadata.creator) : "0x0000000000000000000000000000000000000000" as `0x${string}`,
           signature: metadata ? getCreatorSignature(metadata.creator) : undefined,
         },
-        title: metadata?.title || `Agenda #${agendaId} (Unregistered Metadata)`,
+        title: metadata?.title || (metadataStatus === "error"
+          ? `Agenda #${agendaId} (Description not loaded)`
+          : `Agenda #${agendaId} (Unregistered Metadata)`),
+        metadataStatus,
         description: metadata?.description || `-`,
         snapshotUrl: metadata?.snapshotUrl,
         discourseUrl: metadata?.discourseUrl,

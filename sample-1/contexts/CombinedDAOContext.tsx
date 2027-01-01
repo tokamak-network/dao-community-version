@@ -37,6 +37,7 @@ import { createPublicClient, http } from "viem";
 
 import {
   getAllAgendaMetadata,
+  getAllAgendaMetadataWithStatus,
   fetchAgendaEvents,
   getNetworkName,
   getLatestBlockNumber,
@@ -59,11 +60,11 @@ import {
 
 // 모듈화된 DAO Context 함수들 import
 import { createDAOContextFunctions, type DAOContextFunctions } from "@/lib/dao-context-functions";
-import { createAgendaContextFunctions } from "@/lib/agenda-context-functions";
+import { createAgendaContextFunctions, getCreatorAddress, getCreatorSignature } from "@/lib/agenda-context-functions";
 
 import { setupAgendaEventMonitoring } from "@/lib/agenda-event-monitor";
 import { setupEventMonitoring } from "@/lib/dao-event-monitor";
-import { IS_STATIC_EXPORT, fetchMetadataIdsInRange } from "@/lib/static-deployment";
+import { clearAgendaMetadataCache, isAgendaMetadataKnownMissing } from "@/lib/agenda-metadata";
 
 // AgendaPagination 클래스 제거 - Context에서 직접 페이지네이션 관리
 
@@ -169,10 +170,8 @@ const CombinedDAOProvider = memo(function CombinedDAOProvider({ children }: { ch
   // }, [totalAgendaCount]);
 
   // 메타데이터 ID 목록 캐싱
-  const [cachedMetadataIds, setCachedMetadataIds] = useState<Set<number>>(new Set());
-  const [metadataIdListLastUpdated, setMetadataIdListLastUpdated] = useState<Date | null>(null);
-  const [isLoadingMetadataIdList, setIsLoadingMetadataIdList] = useState(false);
-  const [metadataIdListError, setMetadataIdListError] = useState<string | null>(null);
+  // 초기 총 아젠다 수 로딩을 한 번만 시작하기 위한 ref (effect가 다시 돌아도 중복 요청하지 않음)
+  const totalCountRequestedRef = useRef(false);
 
   // Runtime checks for contract addresses
   if (!CONTRACTS.daoAgendaManager.address) {
@@ -334,72 +333,27 @@ const CombinedDAOProvider = memo(function CombinedDAOProvider({ children }: { ch
     return cleanupDAO;
   }, [chain.id, CONTRACTS.daoCommittee.address, maxMember, committeeMembers, daoFunctions.refreshSpecificMember, daoFunctions.resetLayer2Cache]);
 
-    // 메타데이터 ID 목록 관리 함수들
-  const loadMetadataIdList = useCallback(async (startId: number = 0, endId: number = 999999): Promise<Set<number> | null> => {
-    setIsLoadingMetadataIdList(true);
-    setMetadataIdListError(null);
+  // 메타데이터 존재 여부
+  // 메타데이터 파일은 raw.githubusercontent.com에서 안건별로 직접 읽는다 (lib/agenda-metadata.ts).
+  // 최근에 404(파일 없음)를 받은 안건만 "없음"으로 보고, 나머지는 읽기를 시도한다.
+  // (예전에는 GitHub REST API로 번호 목록을 받았는데, 인터넷 주소당 시간당 60회 제한이 있어
+  //  제한에 걸리면 목록 첫 페이지까지 나오지 않았다.)
+  const metadataNetwork = getNetworkName(chain.id);
 
-    try {
-      let networkName = getNetworkName(chain.id);
-      if (networkName == 'ethereum' || networkName == 'Ethereum') {
-        networkName = 'mainnet'
-      } else if(networkName == 'Sepolia') {
-        networkName = 'sepolia'
-      }
-
-      console.log(`🔍 Loading metadata cache for ${networkName}, range: ${startId} ~ ${endId}`);
-
-      // metadata-range API를 사용해서 지정된 범위 가져오기
-      let data: { success: boolean; existingIds?: number[]; error?: string };
-      if (IS_STATIC_EXPORT) {
-        // Static build: no API routes, read the GitHub contents API from the browser.
-        data = { success: true, existingIds: await fetchMetadataIdsInRange(networkName, startId, endId) };
-      } else {
-        const response = await fetch(`/api/metadata-range?network=${networkName}&start=${startId}&end=${endId}`);
-
-        if (!response.ok) {
-          throw new Error(`Failed to fetch metadata cache: ${response.status}`);
-        }
-
-        data = await response.json();
-      }
-
-      if (data.success) {
-        const idsSet = new Set(data.existingIds as number[]);
-        setCachedMetadataIds(idsSet);
-        setMetadataIdListLastUpdated(new Date());
-        // console.log(`✅ Metadata cache loaded: ${idsSet.size} IDs for ${networkName} (range: ${startId}~${endId})`);
-        return idsSet; // 새로운 Set 반환
-      } else {
-        throw new Error(data.error || 'Unknown error');
-      }
-    } catch (error) {
-      console.error('❌ Failed to load metadata cache:', error);
-      setMetadataIdListError(error instanceof Error ? error.message : 'Unknown error');
-      return null;
-    } finally {
-      setIsLoadingMetadataIdList(false);
-    }
+  const refreshMetadataIdList = useCallback(async (): Promise<Set<number> | null> => {
+    // 캐시를 비워 다음 읽기가 네트워크로 가게 한다 (수동 새로고침용)
+    clearAgendaMetadataCache();
+    return null;
   }, []);
 
-  const refreshMetadataIdList = useCallback(async (startId?: number, endId?: number): Promise<Set<number> | null> => {
-    // console.log('🔄 Refreshing metadata ID list...');
-    return await loadMetadataIdList(startId, endId);
-  }, [loadMetadataIdList]);
-
   const hasMetadata = useCallback((agendaId: number): boolean => {
-    return cachedMetadataIds.has(agendaId);
-  }, [cachedMetadataIds]);
+    return !isAgendaMetadataKnownMissing(agendaId, metadataNetwork);
+  }, [metadataNetwork]);
 
-    // 아젠다 ID가 유효하고 메타데이터가 존재하는지 확인
+    // 아젠다 ID가 유효하고 메타데이터가 (있을 수) 있는지 확인
   const hasValidAgendaWithMetadata = useCallback((agendaId: number): boolean => {
-    // 1. 아젠다 ID가 음수가 아닌지만 확인 (더 관대한 validation)
-    const isValidId = agendaId >= 0;
-    // 2. 메타데이터가 존재하는지 확인
-    const hasMetadataCache = cachedMetadataIds.has(agendaId);
-
-    return isValidId && hasMetadataCache;
-  }, [cachedMetadataIds]);
+    return agendaId >= 0 && !isAgendaMetadataKnownMissing(agendaId, metadataNetwork);
+  }, [metadataNetwork]);
 
   // 모듈화된 Agenda 함수들 생성 (hasValidAgendaWithMetadata 이후로 이동)
   const agendaFunctions = useMemo(() => createAgendaContextFunctions(
@@ -452,8 +406,9 @@ const CombinedDAOProvider = memo(function CombinedDAOProvider({ children }: { ch
       agendaFunctions.loadContractSettings();
     }
 
-    // Context에서 총 아젠다 개수 초기화
-    if (totalAgendaCount === 0) {
+    // Context에서 총 아젠다 개수 초기화 (한 번만 시작)
+    if (totalAgendaCount === 0 && !totalCountRequestedRef.current) {
+      totalCountRequestedRef.current = true;
       setIsPaginationLoading(true);
       setPaginationError(null);
       setPaginationStatus('Loading total agenda count...');
@@ -464,55 +419,20 @@ const CombinedDAOProvider = memo(function CombinedDAOProvider({ children }: { ch
           setPaginationStatus(`Found ${count} total agendas`);
           // console.log('✅ [Context] Total agenda count loaded:', count);
 
-          // 바로 메타데이터 ID 목록도 가져오기
-          if (count > 0 && cachedMetadataIds.size === 0) {
-            setPaginationStatus(`Loading metadata ID list for ${count} agendas...`);
-            // console.log(`🔍 Loading metadata cache for ${count} agendas...`);
-
-            try {
-              await loadMetadataIdList(0, count - 1);
-              setPaginationStatus(`Loaded metadata cache for ${count} agendas`);
-              // console.log('✅ [Context] Metadata cache loaded, ready to load first page');
-            } catch (metadataError: any) {
-              console.warn('Failed to load metadata ID list:', metadataError);
-              // 메타데이터 로드 실패는 치명적이지 않으므로 계속 진행
-            }
-          }
         })
         .catch((error: any) => {
           const errorMessage = error instanceof Error ? error.message : 'Failed to get total agenda count';
           setPaginationError(errorMessage);
           setPaginationStatus(errorMessage);
           console.error('❌ [Context] Failed to load total count:', error);
+          totalCountRequestedRef.current = false; // 다음 effect 실행 때 다시 시도
         })
         .finally(() => {
           setIsPaginationLoading(false);
         });
     }
 
-  }, [hasLoadedOnce, createAgendaFees, minimumNoticePeriodSeconds, totalAgendaCount, agendaFunctions, cachedMetadataIds.size, loadMetadataIdList]);
-
-  // 메타데이터 캐시 자동 업데이트 (5분마다)
-  useEffect(() => {
-    if (totalAgendaCount === 0) return; // 아젠다 개수가 로드되지 않으면 대기
-
-    const intervalId = setInterval(async () => {
-      // console.log('🔄 [Context] Auto-updating metadata cache...');
-      try {
-        await refreshMetadataIdList(0, totalAgendaCount - 1);
-        // console.log('✅ [Context] Metadata cache auto-updated successfully');
-      } catch (error) {
-        console.warn('⚠️ [Context] Failed to auto-update metadata cache:', error);
-      }
-    }, METADATA_CACHE_CONFIG.AUTO_UPDATE_INTERVAL_MS);
-
-    // console.log(`⏰ [Context] Metadata cache auto-update started (every ${METADATA_CACHE_CONFIG.AUTO_UPDATE_INTERVAL_MS / 1000 / 60} minutes)`);
-
-    return () => {
-      clearInterval(intervalId);
-      // console.log('🛑 [Context] Metadata cache auto-update stopped');
-    };
-  }, [totalAgendaCount, refreshMetadataIdList]);
+  }, [hasLoadedOnce, createAgendaFees, minimumNoticePeriodSeconds, totalAgendaCount, agendaFunctions]);
 
   // Context에서 페이지별 아젠다 로드
   const loadAgendaPage = useCallback(async (page: number): Promise<AgendaWithMetadata[]> => {
@@ -585,7 +505,6 @@ const CombinedDAOProvider = memo(function CombinedDAOProvider({ children }: { ch
   useEffect(() => {
     const shouldLoadFirstPage =
       totalAgendaCount > 0 &&
-      cachedMetadataIds.size > 0 &&
       paginatedAgendas.length === 0 &&
       !isPaginationLoading &&
       loadAgendaPage; // 함수가 정의되었는지 확인
@@ -602,7 +521,37 @@ const CombinedDAOProvider = memo(function CombinedDAOProvider({ children }: { ch
         console.error('❌ [Context] Failed to auto-load first page:', error);
       });
     }
-  }, [totalAgendaCount, cachedMetadataIds.size, paginatedAgendas.length, isPaginationLoading, loadAgendaPage]);
+  }, [totalAgendaCount, paginatedAgendas.length, isPaginationLoading, loadAgendaPage]);
+
+  // 설명(메타데이터)을 일시적으로 읽지 못한 안건만 잠시 뒤 다시 읽는다 (최대 3번, 30초·60초·120초 뒤)
+  const metadataRetryCountRef = useRef(0);
+  useEffect(() => {
+    const failedIds = paginatedAgendas.filter(a => a.metadataStatus === "error").map(a => a.id);
+    if (failedIds.length === 0 || metadataRetryCountRef.current >= 3) return;
+    const delayMs = 30000 * Math.pow(2, metadataRetryCountRef.current);
+    const timer = setTimeout(async () => {
+      metadataRetryCountRef.current += 1;
+      const { metadata, statuses } = await getAllAgendaMetadataWithStatus(failedIds);
+      setPaginatedAgendas(prev => prev.map(agenda => {
+        if (!failedIds.includes(agenda.id)) return agenda;
+        const m = metadata[agenda.id];
+        if (!m) return { ...agenda, metadataStatus: statuses[agenda.id] ?? agenda.metadataStatus };
+        return {
+          ...agenda,
+          title: m.title || agenda.title,
+          description: m.description || agenda.description,
+          creator: { address: getCreatorAddress(m.creator), signature: getCreatorSignature(m.creator) },
+          snapshotUrl: m.snapshotUrl,
+          discourseUrl: m.discourseUrl,
+          network: m.network,
+          transaction: m.transaction,
+          actions: m.actions,
+          metadataStatus: "found",
+        };
+      }));
+    }, delayMs);
+    return () => clearTimeout(timer);
+  }, [paginatedAgendas]);
 
   // 모듈화된 함수들을 사용한 contextValue
   const contextValue = useMemo(() => ({
@@ -700,11 +649,6 @@ const CombinedDAOProvider = memo(function CombinedDAOProvider({ children }: { ch
     upsertAgenda: contextUpsertAgenda,
 
     // 메타데이터 ID 목록 관련
-    cachedMetadataIds,
-    metadataIdListLastUpdated,
-    isLoadingMetadataIdList,
-    metadataIdListError,
-    loadMetadataIdList,
     refreshMetadataIdList,
     hasMetadata,
     hasValidAgendaWithMetadata,
@@ -729,8 +673,7 @@ const CombinedDAOProvider = memo(function CombinedDAOProvider({ children }: { ch
     paginationStatus, loadAgendaPage, loadNextPage,
 
     // 메타데이터 ID 목록 관련 deps
-    cachedMetadataIds, metadataIdListLastUpdated, isLoadingMetadataIdList, metadataIdListError,
-    loadMetadataIdList, refreshMetadataIdList, hasMetadata, hasValidAgendaWithMetadata
+    refreshMetadataIdList, hasMetadata, hasValidAgendaWithMetadata
   ]);
 
   return (

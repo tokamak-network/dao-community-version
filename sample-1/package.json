@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "node --test scripts/test-agenda-status.mjs"
+    "test": "node --test scripts/test-agenda-status.mjs scripts/test-agenda-metadata.mjs"
   },
   "dependencies": {
     "@octokit/rest": "^22.0.0",

@@ -365,7 +365,7 @@ Cloudflare Pages project settings:
 
 What changes in the static build:
 
-- Agenda metadata list (`/api/metadata-range`): read by the browser directly from the GitHub API (unauthenticated, 60 requests per hour per visitor).
+- Agenda metadata: in both builds the browser reads `agenda-<id>.json` for each agenda directly from `raw.githubusercontent.com` (404 = no metadata). The GitHub REST API (60 requests per hour per IP) is not used, and a failed read never hides the on-chain agenda list.
 - PR submission (`/api/submit-pr`): no server-side `GITHUB_TOKEN`. After signing, the metadata JSON is downloaded and a link to GitHub's "new file" page in `dao-agenda-metadata-repository` is shown; the user opens the PR from their own GitHub account.
 - Simulation (`/api/simulate`): not available; the page explains how to run it locally.
 - `/agenda/<id>`: ids `0..STATIC_AGENDA_ID_MAX` (build-time variable, default `199`) are pre-rendered; newer ids are served by the 404 page, which reads the id from the URL.

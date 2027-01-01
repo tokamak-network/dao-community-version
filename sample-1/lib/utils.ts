@@ -2,6 +2,7 @@ import { type ClassValue, clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
 import { createPublicClient, http } from "viem";
 import { AgendaWithMetadata } from "@/types/agenda";
+import { fetchAgendaMetadata } from "./agenda-metadata";
 
 const GITHUB_DAO_AGENDA_URL =
   "https://raw.githubusercontent.com/tokamak-network/dao-agenda-metadata-repository/refs/heads/main/data/agendas/";
@@ -276,89 +277,40 @@ export interface AgendaMetadata {
   }[];
 }
 
-/**
- * HEAD 요청으로 URL 존재 여부를 확인
- * @param url - 확인할 URL
- * @returns URL이 존재하면 true, 아니면 false
- */
-export async function checkUrlExists(url: string): Promise<boolean> {
-  try {
-    const response = await fetch(url, {
-      method: 'HEAD',
-      cache: 'no-cache' // 최신 상태 확인
-    });
-    return response.ok;
-  } catch (error) {
-    return false;
-  }
-}
-
-/**
- * URL 존재를 먼저 확인한 후 데이터를 가져오는 최적화된 fetch
- * @param url - 가져올 URL
- * @param options - fetch 옵션
- * @returns Response 객체 또는 null (존재하지 않는 경우)
- */
-export async function fetchWithExistenceCheck(url: string, options?: RequestInit): Promise<Response | null> {
-  try {
-    // 1. HEAD 요청으로 존재 확인
-    const exists = await checkUrlExists(url);
-    if (!exists) {
-      return null;
-    }
-
-    // 2. 존재하면 실제 데이터 가져오기
-    const response = await fetch(url, options);
-    return response.ok ? response : null;
-  } catch (error) {
-    return null;
-  }
-}
-
 export async function getAgendaMetadata(
   agendaId: number
 ): Promise<AgendaMetadata | null> {
-  try {
-    const networkName = getNetworkName(Number(process.env.NEXT_PUBLIC_CHAIN_ID));
-    const metadataUrl = getMetadataUrl(agendaId, networkName);
+  const networkName = getNetworkName(Number(process.env.NEXT_PUBLIC_CHAIN_ID));
+  const result = await fetchAgendaMetadata<AgendaMetadata>(agendaId, networkName);
+  return result.status === "found" ? result.metadata : null;
+}
 
-    // 최적화된 fetch 사용
-    const response = await fetchWithExistenceCheck(metadataUrl);
-    if (!response) {
-      return null;
-    }
+export type AgendaMetadataStatus = "found" | "missing" | "error";
 
-    const metadata = await response.json();
-    return metadata;
-  } catch (error) {
-    // 네트워크 에러만 로그 출력
-    if (error instanceof TypeError && error.message.includes('fetch')) {
-      console.error(`Network error fetching metadata for agenda ${agendaId}:`, error);
-    } else if (error instanceof Error && !error.message.includes('404')) {
-      console.error(`Error fetching metadata for agenda ${agendaId}:`, error);
-    }
-    return null;
+/**
+ * Metadata for several agendas. `statuses` tells "no metadata file" (missing) apart from
+ * "could not load it right now" (error), so a temporary failure is not shown as "no metadata".
+ */
+export async function getAllAgendaMetadataWithStatus(
+  agendaIds: number[]
+): Promise<{ metadata: { [key: number]: AgendaMetadata }; statuses: { [key: number]: AgendaMetadataStatus } }> {
+  const networkName = getNetworkName(Number(process.env.NEXT_PUBLIC_CHAIN_ID));
+  const results = await Promise.all(
+    agendaIds.map(async (id) => ({ id, result: await fetchAgendaMetadata<AgendaMetadata>(id, networkName) }))
+  );
+  const metadata: { [key: number]: AgendaMetadata } = {};
+  const statuses: { [key: number]: AgendaMetadataStatus } = {};
+  for (const { id, result } of results) {
+    statuses[id] = result.status;
+    if (result.status === "found") metadata[id] = result.metadata;
   }
+  return { metadata, statuses };
 }
 
 export async function getAllAgendaMetadata(
   agendaIds: number[]
 ): Promise<{ [key: number]: AgendaMetadata }> {
-  const metadataPromises = agendaIds.map(async (id) => {
-    const metadata = await getAgendaMetadata(id);
-    return { id, metadata };
-  });
-
-  const results = await Promise.all(metadataPromises);
-  const metadataMap: { [key: number]: AgendaMetadata } = {};
-
-  results.forEach(({ id, metadata }) => {
-    if (metadata) {
-      metadataMap[id] = metadata;
-    }
-  });
-
-  return metadataMap;
+  return (await getAllAgendaMetadataWithStatus(agendaIds)).metadata;
 }
 
 export async function getLatestBlockNumber(): Promise<number> {
