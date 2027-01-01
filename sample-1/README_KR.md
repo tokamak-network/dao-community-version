@@ -366,7 +366,7 @@ Cloudflare Pages 프로젝트 설정:
 
 정적 빌드에서 달라지는 점:
 
-- 아젠다 메타데이터 목록(`/api/metadata-range`): 브라우저가 GitHub API를 직접 읽습니다(인증 없음, 방문자 IP당 시간당 60회).
+- 아젠다 메타데이터: 두 빌드 모두 브라우저가 안건마다 `raw.githubusercontent.com`의 `agenda-<id>.json`을 직접 읽습니다(404는 "설명 없음"). GitHub REST API(IP당 시간당 60회)는 쓰지 않으며, 설명을 못 읽어도 체인에서 읽은 안건 목록은 항상 나옵니다.
 - PR 제출(`/api/submit-pr`): 서버의 `GITHUB_TOKEN`을 쓰지 않습니다. 서명 후 메타데이터 JSON을 내려받고, `dao-agenda-metadata-repository`의 GitHub "새 파일" 화면 링크를 보여 줍니다. 사용자가 자기 GitHub 계정으로 PR을 엽니다.
 - 시뮬레이션(`/api/simulate`): 사용할 수 없으며, 로컬에서 실행하는 방법을 안내합니다.
 - `/agenda/<id>`: `0..STATIC_AGENDA_ID_MAX`(빌드 시 변수, 기본 `199`)는 미리 만들어 두고, 그보다 큰 번호는 404 페이지가 주소에서 번호를 읽어 보여 줍니다.

@@ -117,7 +117,11 @@ export default function AgendaList() {
 
       return {
         id: agenda.id,
-        title: agenda.title && agenda.title.trim() !== '' ? agenda.title : `Agenda #${agenda.id} (Unregistered Metadata)`,
+        title: agenda.title && agenda.title.trim() !== ''
+          ? agenda.title
+          : agenda.metadataStatus === 'error'
+            ? `Agenda #${agenda.id} (Description not loaded)`
+            : `Agenda #${agenda.id} (Unregistered Metadata)`,
         author: agenda.creator?.address ? formatAddress(agenda.creator.address) : 'Unknown',
         date: agenda.createdTimestamp ? new Date(Number(agenda.createdTimestamp) * 1000).toLocaleDateString() : 'Unknown',
         status: getStatusText(currentStatus),

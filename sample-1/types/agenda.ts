@@ -48,6 +48,8 @@ export interface AgendaWithMetadata extends Agenda {
   actions?: AgendaAction[];
   createdAt?: string;
   updatedAt?: string;
+  // Result of the last metadata read: found / missing (no file, 404) / error (temporary failure)
+  metadataStatus?: "found" | "missing" | "error";
 }
 
 // 완전한 메타데이터 스키마 (dao-agenda-metadata-repository 호환)
