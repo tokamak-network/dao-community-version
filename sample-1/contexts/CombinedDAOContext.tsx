@@ -63,6 +63,7 @@ import { createAgendaContextFunctions } from "@/lib/agenda-context-functions";
 
 import { setupAgendaEventMonitoring } from "@/lib/agenda-event-monitor";
 import { setupEventMonitoring } from "@/lib/dao-event-monitor";
+import { IS_STATIC_EXPORT, fetchMetadataIdsInRange } from "@/lib/static-deployment";
 
 // AgendaPagination 클래스 제거 - Context에서 직접 페이지네이션 관리
 
@@ -349,13 +350,19 @@ const CombinedDAOProvider = memo(function CombinedDAOProvider({ children }: { ch
       console.log(`🔍 Loading metadata cache for ${networkName}, range: ${startId} ~ ${endId}`);
 
       // metadata-range API를 사용해서 지정된 범위 가져오기
-      const response = await fetch(`/api/metadata-range?network=${networkName}&start=${startId}&end=${endId}`);
+      let data: { success: boolean; existingIds?: number[]; error?: string };
+      if (IS_STATIC_EXPORT) {
+        // Static build: no API routes, read the GitHub contents API from the browser.
+        data = { success: true, existingIds: await fetchMetadataIdsInRange(networkName, startId, endId) };
+      } else {
+        const response = await fetch(`/api/metadata-range?network=${networkName}&start=${startId}&end=${endId}`);
 
-      if (!response.ok) {
-        throw new Error(`Failed to fetch metadata cache: ${response.status}`);
+        if (!response.ok) {
+          throw new Error(`Failed to fetch metadata cache: ${response.status}`);
+        }
+
+        data = await response.json();
       }
-
-      const data = await response.json();
 
       if (data.success) {
         const idsSet = new Set(data.existingIds as number[]);

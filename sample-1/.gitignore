@@ -44,3 +44,6 @@ mcp.json
 .history
 *_history
 *.log
+
+# Static export output (Cloudflare Pages)
+out/

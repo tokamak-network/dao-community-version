@@ -27,6 +27,7 @@ import { AgendaSubmissionModal, AgendaSubmissionStatus } from "@/components/moda
 import { prepareAgenda } from "@/utils/agendaData";
 import { TON_ABI } from "@/utils/tonContract";
 import { createAgendaSignatureMessage, signMessage } from "@/lib/signature";
+import { IS_STATIC_EXPORT, buildMetadataPrLink } from "@/lib/static-deployment";
 import {
   useAccount,
   useWriteContract,
@@ -465,6 +466,20 @@ export default class ProposalForm extends Component<ProposalFormProps, ProposalF
       await new Promise(resolve => setTimeout(resolve, 1000));
 
       // 그 다음 PR 제출
+
+      if (IS_STATIC_EXPORT) {
+        // Static build (no server, no GITHUB_TOKEN): give the user a GitHub link to
+        // create the metadata file and open the PR from their own GitHub account.
+        const { url: githubUrl } = buildMetadataPrLink(
+          agendaData.network,
+          agendaData.id,
+          JSON.stringify(agendaData, null, 2)
+        );
+        return {
+          success: true,
+          url: githubUrl
+        };
+      }
 
       // Submit PR to API
       const response = await fetch('/api/submit-pr', {

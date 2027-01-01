@@ -345,6 +345,36 @@ If using https://ethereum-sepolia-rpc.publicnode.com as the RPC URL,
 run `npx hardhat node --fork https://ethereum-sepolia-rpc.publicnode.com`.
 After confirming the node is running, execute the 'Simulation execution' button on the agenda Impact overview screen.
 
+### 6. Static Build (Cloudflare Pages)
+
+The app can also be built as a fully static site (no server), for example for Cloudflare Pages.
+Set `NEXT_PUBLIC_STATIC_EXPORT=true` at build time:
+
+```bash
+NEXT_PUBLIC_STATIC_EXPORT=true npm run build   # output: ./out
+```
+
+Cloudflare Pages project settings:
+
+| Setting | Value |
+|---|---|
+| Root directory | `sample-1` |
+| Build command | `npm run build` |
+| Build output directory | `out` |
+| Environment variables | `NEXT_PUBLIC_STATIC_EXPORT=true` plus the `NEXT_PUBLIC_*` values from `.env.example.mainnet` |
+
+What changes in the static build:
+
+- Agenda metadata list (`/api/metadata-range`): read by the browser directly from the GitHub API (unauthenticated, 60 requests per hour per visitor).
+- PR submission (`/api/submit-pr`): no server-side `GITHUB_TOKEN`. After signing, the metadata JSON is downloaded and a link to GitHub's "new file" page in `dao-agenda-metadata-repository` is shown; the user opens the PR from their own GitHub account.
+- Simulation (`/api/simulate`): not available; the page explains how to run it locally.
+- `/agenda/<id>`: ids `0..STATIC_AGENDA_ID_MAX` (build-time variable, default `199`) are pre-rendered; newer ids are served by the 404 page, which reads the id from the URL.
+- `/home -> /` redirect comes from `public/_redirects`.
+- `GITHUB_*` variables are not used. `NEXT_PUBLIC_*` values are embedded in the public JavaScript, so never put secrets in them.
+- For Etherscan ABI lookup use the V2 endpoint: `NEXT_PUBLIC_ETHERSCAN_API_URL=https://api.etherscan.io/v2/api`.
+
+To preview locally: `npx wrangler pages dev out`.
+
 ### Technology Stack
 
 - **Frontend**: Next.js 14, React 18, TypeScript

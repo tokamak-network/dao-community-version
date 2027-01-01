@@ -9,6 +9,7 @@ import { chain } from '@/config/chain'
 
 interface AgendaInfoProps {
   agenda: AgendaWithMetadata
+  quorum?: bigint
 }
 
 // v2.0.0 기준 currentStatus/result 텍스트 매핑
@@ -37,13 +38,14 @@ const getCurrentStatusText = (status: number) => {
   return statusMap[status] || `Unknown (${status})`
 }
 
-export default function AgendaInfo({ agenda }: AgendaInfoProps) {
+export default function AgendaInfo({ agenda, quorum = BigInt(2) }: AgendaInfoProps) {
   const chainId = chain.id
 
   // Calculate dynamic status
-  const currentStatus = calculateAgendaStatus(agenda, BigInt(Math.floor(Date.now() / 1000)))
-  const statusMessage = getStatusMessage(agenda, currentStatus)
-  const agendaResult = getAgendaResult(agenda, currentStatus)
+  // Same inputs as the list and the detail header so all three show the same status
+  const currentStatus = calculateAgendaStatus(agenda, quorum)
+  const statusMessage = getStatusMessage(agenda, currentStatus, quorum)
+  const agendaResult = getAgendaResult(agenda, currentStatus, quorum)
 
   // v2.0.0 컨트랙트용 current status/result
   const [contractVersion, setContractVersion] = useState<string | null>(null)

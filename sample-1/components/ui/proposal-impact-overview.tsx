@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Loader2, ChevronUp, ChevronDown } from "lucide-react";
+import { IS_STATIC_EXPORT } from "@/lib/static-deployment";
 
 interface Action {
   id: string;
@@ -459,6 +460,31 @@ export function ProposalImpactOverview({
       [actionId]: !prev[actionId]
     }));
   };
+
+  if (IS_STATIC_EXPORT) {
+    // Static build: there is no server to run /api/simulate, so simulation is unavailable here.
+    return (
+      <div className="flex-1 border rounded-md p-6">
+        <h3 className="text-lg font-medium mb-2">Simulation is not available on this site</h3>
+        <p className="text-sm text-gray-600 mb-4">
+          This hosted version is a static site without a server, so it cannot run the
+          execution simulation. To simulate your agenda actions, run this app on your own
+          computer together with a local Hardhat fork node:
+        </p>
+        <div className="bg-gray-800 text-gray-200 p-4 rounded-md text-sm font-mono mb-4">
+          <p>git clone https://github.com/tokamak-network/dao-community-version</p>
+          <p>cd dao-community-version/simulation-node &amp;&amp; npm i</p>
+          <p>npx hardhat node --fork &lt;RPC URL&gt;</p>
+          <p># in another terminal</p>
+          <p>cd ../sample-1 &amp;&amp; npm i &amp;&amp; npm run dev</p>
+        </div>
+        <p className="text-sm text-gray-600">
+          See sample-1/README.md for the environment settings. You can still publish the
+          agenda from this site without running the simulation.
+        </p>
+      </div>
+    );
+  }
 
   return simulationStep === "initial" ? (
     <div className="flex-1 border rounded-md p-6">

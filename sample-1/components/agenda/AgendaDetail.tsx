@@ -761,7 +761,7 @@ export default function AgendaDetail({ agenda }: AgendaDetailProps) {
 
         {/* Content */}
         <div className={activeTab === 'info' ? 'block' : 'hidden'}>
-          <AgendaInfo agenda={localAgenda} />
+          <AgendaInfo agenda={localAgenda} quorum={quorum ?? BigInt(2)} />
         </div>
         <div className={activeTab === 'effects' ? 'block' : 'hidden'}>
           <AgendaEffects agenda={localAgenda} />

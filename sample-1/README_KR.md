@@ -347,6 +347,35 @@ RPC URL을 https://ethereum-sepolia-rpc.publicnode.com 을 사용한다면,
 `npx hardhat node --fork https://ethereum-sepolia-rpc.publicnode.com` 실행합니다.
 노드가 실행되는 것을 확인 하신후, 아젠다 Impact overview 화면의 'Simulation execution' 버튼을 실행하세요.
 
+### 6. 정적 빌드 (Cloudflare Pages)
+
+서버 없이 정적 사이트로도 빌드할 수 있습니다(예: Cloudflare Pages). 빌드할 때 `NEXT_PUBLIC_STATIC_EXPORT=true`를 설정합니다.
+
+```bash
+NEXT_PUBLIC_STATIC_EXPORT=true npm run build   # 결과물: ./out
+```
+
+Cloudflare Pages 프로젝트 설정:
+
+| 항목 | 값 |
+|---|---|
+| Root directory | `sample-1` |
+| Build command | `npm run build` |
+| Build output directory | `out` |
+| 환경 변수 | `NEXT_PUBLIC_STATIC_EXPORT=true`와 `.env.example.mainnet`의 `NEXT_PUBLIC_*` 값 |
+
+정적 빌드에서 달라지는 점:
+
+- 아젠다 메타데이터 목록(`/api/metadata-range`): 브라우저가 GitHub API를 직접 읽습니다(인증 없음, 방문자 IP당 시간당 60회).
+- PR 제출(`/api/submit-pr`): 서버의 `GITHUB_TOKEN`을 쓰지 않습니다. 서명 후 메타데이터 JSON을 내려받고, `dao-agenda-metadata-repository`의 GitHub "새 파일" 화면 링크를 보여 줍니다. 사용자가 자기 GitHub 계정으로 PR을 엽니다.
+- 시뮬레이션(`/api/simulate`): 사용할 수 없으며, 로컬에서 실행하는 방법을 안내합니다.
+- `/agenda/<id>`: `0..STATIC_AGENDA_ID_MAX`(빌드 시 변수, 기본 `199`)는 미리 만들어 두고, 그보다 큰 번호는 404 페이지가 주소에서 번호를 읽어 보여 줍니다.
+- `/home -> /` 이동은 `public/_redirects`가 담당합니다.
+- `GITHUB_*` 변수는 쓰지 않습니다. `NEXT_PUBLIC_*` 값은 공개 JavaScript에 그대로 들어가므로 비밀값을 넣으면 안 됩니다.
+- Etherscan ABI 조회는 V2 주소를 씁니다: `NEXT_PUBLIC_ETHERSCAN_API_URL=https://api.etherscan.io/v2/api`.
+
+로컬 미리보기: `npx wrangler pages dev out`.
+
 ### 기술 스택
 
 - **Frontend**: Next.js 14, React 18, TypeScript
