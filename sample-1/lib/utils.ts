@@ -10,14 +10,8 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-export const AgendaStatus = {
-  NONE: 0,
-  NOTICE: 1,
-  VOTING: 2,
-  WAITING_EXEC: 3,
-  EXECUTED: 4,
-  ENDED: 5,
-} as const;
+import { AgendaStatus, calculateAgendaStatus, isAwaitingFirstVote } from "./agenda-status";
+export { AgendaStatus, calculateAgendaStatus, isAwaitingFirstVote };
 
 export const AgendaResult = {
   PENDING: 0,
@@ -201,63 +195,6 @@ export function formatAddress(address?: string | { address: string }): string {
   if (!addressStr || typeof addressStr !== "string") return "";
 
   return `${addressStr.slice(0, 6)}...${addressStr.slice(-4)}`;
-}
-
-export function calculateAgendaStatus(
-  agenda: {
-    status: number;
-    createdTimestamp: bigint;
-    noticeEndTimestamp: bigint;
-    votingStartedTimestamp: bigint;
-    votingEndTimestamp: bigint;
-    executableLimitTimestamp: bigint;
-    executedTimestamp: bigint;
-    executed: boolean;
-    countingYes: bigint;
-    countingNo: bigint;
-    countingAbstain: bigint;
-  },
-  quorum: bigint
-): number {
-  const now = BigInt(Math.floor(Date.now() / 1000));
-
-  // 이미 실행된 경우
-  if (agenda.executed || agenda.executedTimestamp > BigInt(0)) {
-    return AgendaStatus.EXECUTED;
-  }
-
-  // NOTICE 상태: noticeEndTimestamp가 0이 아니고, 현재 시간이 noticeEndTimestamp보다 이전
-  if (
-    agenda.noticeEndTimestamp > BigInt(0) &&
-    now < agenda.noticeEndTimestamp
-  ) {
-    return AgendaStatus.NOTICE;
-  }
-
-  // VOTING 상태: 투표 기간 중
-  if (agenda.votingStartedTimestamp > BigInt(0) && now < agenda.votingEndTimestamp) {
-    return AgendaStatus.VOTING;
-  }
-
-  // 투표가 종료된 경우 처리
-  if (agenda.votingStartedTimestamp > BigInt(0) && now >= agenda.votingEndTimestamp) {
-    const totalVotes = agenda.countingYes + agenda.countingNo + agenda.countingAbstain;
-    const hasQuorum = totalVotes >= quorum;
-    const isApproved = agenda.countingYes > agenda.countingNo;
-
-    // 승인되고 quorum을 만족한 경우 → 실행 대기
-    if (hasQuorum && isApproved && now < agenda.executableLimitTimestamp) {
-      return AgendaStatus.WAITING_EXEC;
-    }
-  }
-
-  // Notice 기간이지만 투표가 시작되지 않은 경우
-  if (agenda.noticeEndTimestamp > BigInt(0) && now > agenda.noticeEndTimestamp && agenda.votingStartedTimestamp === BigInt(0)) {
-    return AgendaStatus.VOTING;
-  }
-
-  // 그 외 모든 경우는 종료
-  return AgendaStatus.ENDED;
 }
 
 export function getNetworkName(chainId: number): string {
@@ -494,6 +431,11 @@ export function getAgendaResult(
     return "Notice Period"
   }
 
+  // Notice ended but no vote yet: the voting period has not started
+  if (currentStatus === 2 && isAwaitingFirstVote(agenda)) {
+    return "PENDING - voting not started"
+  }
+
   // If voting is in progress, show voting status
   if (currentStatus === 2) { // VOTING
     return `Voting in progress... (Yes: ${agenda.countingYes.toString()}, No: ${agenda.countingNo.toString()}, Abstain: ${agenda.countingAbstain.toString()})`
@@ -534,8 +476,8 @@ export function getStatusMessage(
           return `VOTING - ends in: ${timeInfo.votingPeriod.remaining}`;
         }
       } else {
-        // 투표가 아직 시작되지 않은 경우
-        return "Voting in progress";
+        // 공지 기간은 끝났지만 아직 첫 투표가 없음 (첫 투표가 투표 기간을 시작함)
+        return "NOTICE ENDED - voting opens with the first vote";
       }
 
     case AgendaStatus.WAITING_EXEC:
