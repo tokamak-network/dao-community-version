@@ -1,0 +1,6 @@
+# Cloudflare Pages response headers (https://developers.cloudflare.com/pages/configuration/headers/).
+# Stop other sites from embedding this app in a frame (clickjacking).
+# Keep a single rule: a header set by two matching rules is joined with a comma.
+/*
+  X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors 'none'
